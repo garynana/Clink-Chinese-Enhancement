@@ -10,7 +10,9 @@ def fresh_counts():
             "capture_tries":0,"queued":0,"max_pending":0,"key_disarmed":0,"key_guard":0,
             "field_events":0,"word_events":0,"suggestion_events":0,"backspace_events":0,
             "close_events":0,"language_events":0,"pending_clears":0,"source_changes":0,
-            "empty_with_pending":0,"latin_with_pending":0,"short_readings":0}
+            "empty_with_pending":0,"latin_with_pending":0,"short_readings":0,
+            "key_in":0,"sg_in":0,"field_denied":0,"lang_denied":0,"lang_error":0,"lang_variant":0,
+            "disabled":0,"t9_off":0,"field_default":0,"field_search":0,"field_other":0}
 
 def initial():
     return {"enabled":False,"t9":False,"context_hint":False,"learn":False,"diagnostics":False,
@@ -60,7 +62,7 @@ def settings(state):
     count=state.get("counts",{})
     ident=current_layout()
     return vstack([
-        text("中文候选增强 · 原生九键适配 V0.6",weight="semibold"),
+        text("中文候选增强 · 原生九键适配 V0.7",weight="semibold"),
         text("仅补充候选，不修改原生输入或自动纠错。",size=13),
         toggle("启用候选增强",state.get("enabled",False),action="enabled"),
         toggle("原生九键适配（同码反查/分组事件）",state.get("t9",False),action="t9"),
@@ -71,6 +73,10 @@ def settings(state):
         toggle("上下文联想（读取光标前短文本）",state.get("context_hint",False),action="context_hint"),
         toggle("学习内置短语选择次数（本地）",state.get("learn",False),action="learn"),
         toggle("仅计数诊断（无输入内容）",state.get("diagnostics",False),action="diagnostics"),
+        text("入口: key "+str(count.get("key_in",0))+" / suggestions "+str(count.get("sg_in",0)),size=13),
+        text("门控: field "+str(count.get("field_denied",0))+" / language "+str(count.get("lang_denied",0))+" / variant "+str(count.get("lang_variant",0))+" / error "+str(count.get("lang_error",0)),size=13),
+        text("开关拦截: disabled "+str(count.get("disabled",0))+" / T9 off "+str(count.get("t9_off",0)),size=13),
+        text("字段: default "+str(count.get("field_default",0))+" / search "+str(count.get("field_search",0))+" / other "+str(count.get("field_other",0)),size=13),
         text("调用 "+str(count.get("calls",0))+" / 全拼 "+str(count.get("latin",0))+
              " / 数字 "+str(count.get("digits",0))+" / 空 "+str(count.get("empty",0))+
              " / 其他 "+str(count.get("other",0))+" / 命中 "+str(count.get("hits",0)),size=13),
@@ -121,8 +127,10 @@ def on_field(kind,state):
         state["learned"]={}
         state["lexicon_revision"]="legacy03"
     count_event(state,"field_events")
-    state["field_kind"] = kind
-    reset_pending(state,kind=="default")
+    category=kind if kind in ["default","search"] else "other"
+    count_event(state,"field_"+category)
+    state["field_kind"] = category
+    reset_pending(state,category=="default")
     return state
 
 def on_close(state):
@@ -147,14 +155,24 @@ def on_backspace(state):
         state["pending"]=state.get("pending","")[:-1]
     return state
 
-def allowed(state):
+def allowed(state,probe=False):
     if state.get("field_kind","") != "default":
+        if probe:
+            count_event(state,"field_denied")
         return False
     try:
         code=str(setting("language")).lower().replace("_","-")
     except:
+        if probe:
+            count_event(state,"lang_error")
         return False
-    return code in ["zh","zh-cn","zh-sg","zh-hans","zh-hans-cn","zh-hans-sg"]
+    if code in ["zh","zh-cn","zh-sg","zh-hans","zh-hans-cn","zh-hans-sg"]:
+        return True
+    if probe:
+        count_event(state,"lang_denied")
+        if code.startswith("zh-") or code.startswith("chinese") or code=="zhhans":
+            count_event(state,"lang_variant")
+    return False
 
 def count_event(state,label):
     if state.get("diagnostics",False):
@@ -212,7 +230,16 @@ def valid_digits(word):
     return True
 
 def on_key(key,state):
-    if not allowed(state) or not state.get("enabled",False) or not state.get("t9",False):
+    count_event(state,"key_in")
+    if not allowed(state,True):
+        reset_pending(state,False)
+        return state
+    if not state.get("enabled",False):
+        count_event(state,"disabled")
+        reset_pending(state,False)
+        return state
+    if not state.get("t9",False):
+        count_event(state,"t9_off")
         reset_pending(state,False)
         return state
     raw=str(key).lower()
@@ -279,7 +306,8 @@ def context_next(state):
     return []
 
 def suggestions(word,state):
-    if not allowed(state):
+    count_event(state,"sg_in")
+    if not allowed(state,True):
         return []
     raw=str(word)
     reading=normalize(raw)
@@ -293,6 +321,7 @@ def suggestions(word,state):
         count_event(state,"other")
     count_event(state,"calls")
     if not state.get("enabled",False):
+        count_event(state,"disabled")
         return []
     if raw=="":
         if state.get("pending",""):

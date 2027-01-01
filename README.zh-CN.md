@@ -1,14 +1,16 @@
-# Clink 中文候选增强 0.6.0（实验版）
+# Clink 中文候选增强 0.7.0（实验版）
 
-> V0.6 compatibility rollback: the V0.5 real-device test produced no grouped-key events or nonempty suggestion callbacks. Root cause is unconfirmed; V0.6 restores the V0.3 dictionary and hot-path code, 649 words, and clears incompatible learned IDs when opening a field. V0.5 expanded AOSP data remain in its historical release; not used by this build. Native ordering is unchanged; real-device verification is still needed.
+> V0.7 is a count-only diagnostic on the V0.6 compatibility baseline. Input hooks count entry before field/language filtering, plus block reasons. No raw word, key, language identifier, or sensitive field contents are saved; matching, language allowlist, and safety rules are unchanged. A new Apple Notes body is the supported test. Actual callback delivery needs a phone test.
+
+> V0.6 compatibility rollback (retained in V0.7): the V0.5 real-device test produced no grouped-key events or nonempty suggestion callbacks. Root cause is unconfirmed; V0.7 restores the V0.3 dictionary and hot-path code, 649 words, and clears incompatible learned IDs when opening a field. V0.5 expanded AOSP data remain in its historical release; not used by this build. Native ordering is unchanged; real-device verification is still needed.
  
 **目的**：尽量改善日常中文全拼、预测九键候选和简单联想。它是 Clink 插件，不是微信输入法词库，不替换 Clink 闭源解码器，不提供完整智能组句。
 
-## V0.6 原生九键实码适配修正（实验）
+## V0.7 原生九键实码适配修正（实验）
 
 V0.2 真机确认原生九键会发整组按键事件，但候选钩子得到的 Latin 字串常只是猜测片段。本版将实码回查独立于猜读音长度：在一个由原生字段/完词/选词边界启动的组字事务中，只累计明确整组或数字键事件；当非空候选回调出现时，完整真实实码精确查表，绝不按猜读音截断尾部。空回调不回查挂起实码。若没有可靠实码，仍使用同数字码反查猜测拼音；不同码不硬猜。
 
-请更新至 0.6.0，保持原生简体拼音12-Key，开启增强+原生九键适配+纯计数诊断（上下文/学习暂关，其他候选插件关），重新打开空白便笺，分别按完整九键码 934946（微信）、7487832（输入法）、64426（你好），每词点候选或清空后再测下一词。
+请更新至 0.7.0，保持原生简体拼音12-Key，开启增强+原生九键适配+纯计数诊断（上下文/学习暂关，其他候选插件关），重新打开空白便笺，分别按完整九键码 934946（微信）、7487832（输入法）、64426（你好），每词点候选或清空后再测下一词。
 
 新增诊断：
 - 实码入队、当前长度、最长、实码检索和命中：确认整组事件是否真正累计和被查表。
@@ -20,7 +22,7 @@ V0.2 真机确认原生九键会发整组按键事件，但候选钩子得到的
 
 
 ## 安装 / 开关
-1. 在 iPhone 的“文件”里保存并打开 `chinese-candidate-enhance-v0.6.0.clinkplugin`。也可进入 Clink > Plugins > Import file 选择该文件。
+1. 在 iPhone 的“文件”里保存并打开 `chinese-candidate-enhance-v0.7.0.clinkplugin`。也可进入 Clink > Plugins > Import file 选择该文件。
 2. 此插件需要 Clink Pro；查看权限后，启用插件与 Keyboard 插件总开关。建议手动允许 Typing data（输入数据），并在希望保存开关或计数时允许 Remember state（保存状态）。本插件没有声明网络域名，不需要网络、剪贴板或内容发送权限。
 3. 先开启“仅计数诊断”，主开关保持关闭；切到简体中文，用普通聊天文本框分别输入全拼与 12-Key 九键后，切换回 Clink 插件设置查看计数。
 4. 确定“全拼”或“数字”计数增加后，开启“启用候选增强”。如果九键显示为数字，才打开“九键数字模式”；如显示全拼，保持数字模式关闭即可尝试。只在已确认的原生九键布局与字母键盘平面下处理 4–30 位 2–9 数字，不处理普通数字/符号页。

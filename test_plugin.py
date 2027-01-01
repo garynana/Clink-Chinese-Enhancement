@@ -1,7 +1,7 @@
 import json, time, unittest, re, os
 from pathlib import Path
 ROOT=Path(__file__).parent
-plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.6.0.clinkplugin"))).read_text(encoding="utf-8"))
+plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.7.0.clinkplugin"))).read_text(encoding="utf-8"))
 class Test(unittest.TestCase):
     def setUp(self):
         self.host={"lang":"zh-Hans","layout":"zh-pinyin-12-key","context":{"plane":"letters","before":"","selected":""},"reads":0}
@@ -29,6 +29,48 @@ class Test(unittest.TestCase):
         self.state["learned"]={"2":1}
         self.ns["on_field"]("default",self.state)
         self.assertEqual(self.state["learned"],{"2":1})
+    def test_gate_probe_before_payload_read(self):
+        self.change("enabled",True)
+        self.change("t9",True)
+        self.change("diagnostics",True)
+        class Unreadable:
+            def __str__(self): raise AssertionError("payload must not be read")
+        for kind in ("search","password","url","unexpected-private"):
+            self.ns["on_field"](kind,self.state)
+            self.ns["on_key"](Unreadable(),self.state)
+            self.assertEqual(self.query(Unreadable()),[])
+        c=self.state["counts"]
+        self.assertEqual((c["key_in"],c["sg_in"],c["field_denied"]),(4,4,8))
+        self.assertEqual((c["field_search"],c["field_other"]),(1,3))
+        self.assertNotIn("unexpected-private",str(self.state))
+        self.assertEqual(self.host["reads"],0)
+        self.ns["on_field"]("default",self.state)
+        for lang in ("chinese-t9","zh-Hant","en"):
+            self.host["lang"]=lang
+            self.ns["on_key"](Unreadable(),self.state)
+            self.assertEqual(self.query(Unreadable()),[])
+        self.assertEqual((c["lang_denied"],c["lang_variant"]),(6,4))
+        def missing(name): raise KeyError(name)
+        self.ns["setting"]=missing
+        self.ns["on_key"](Unreadable(),self.state)
+        self.assertEqual(self.query(Unreadable()),[])
+        self.assertEqual(c["lang_error"],2)
+        self.assertEqual(c["calls"],0)
+        self.assertEqual(c["group_keys"],0)
+        self.assertEqual(self.host["reads"],0)
+    def test_gate_probe_disabled_and_clear(self):
+        self.change("diagnostics",True)
+        self.ns["on_key"]("abc",self.state)
+        self.assertEqual(self.query("nihao"),[])
+        c=self.state["counts"]
+        self.assertEqual((c["key_in"],c["sg_in"],c["disabled"]),(1,1,2))
+        self.change("enabled",True)
+        self.ns["on_key"]("abc",self.state)
+        self.assertEqual(c["t9_off"],1)
+        self.change("diagnostics",False)
+        self.ns["on_key"]("abc",self.state)
+        self.query("nihao")
+        self.assertEqual(sum(self.state["counts"].values()),0)
     def test_default_off(self):
         self.assertFalse(plugin["enabled"])
         self.assertEqual(self.query("weixinshurufa"),[])

@@ -1,12 +1,14 @@
 # Clink 中文增强（实验版）
 
-> V0.6 compatibility rollback: the V0.5 real-device test produced no grouped-key events or nonempty suggestion callbacks. Root cause is unconfirmed; V0.6 restores the V0.3 dictionary and hot-path code, 649 words, and clears incompatible learned IDs when opening a field. V0.5 expanded AOSP data remain in its historical release; not used by this build. Native ordering is unchanged; real-device verification is still needed.
+> V0.7 is a count-only diagnostic on the V0.6 compatibility baseline. Input hooks count entry before field/language filtering, plus block reasons. No raw word, key, language identifier, or sensitive field contents are saved; matching, language allowlist, and safety rules are unchanged. A new Apple Notes body is the supported test. Actual callback delivery needs a phone test.
+
+> V0.6 compatibility rollback (retained in V0.7): the V0.5 real-device test produced no grouped-key events or nonempty suggestion callbacks. Root cause is unconfirmed; V0.7 restores the V0.3 dictionary and hot-path code, 649 words, and clears incompatible learned IDs when opening a field. V0.5 expanded AOSP data remain in its historical release; not used by this build. Native ordering is unchanged; real-device verification is still needed.
 
 包含两项彼此独立、默认关闭的插件。不是 Clink 官方插件，不重写原生输入法引擎，也不包含微信输入法词库。
 
 | 插件 | 作用 |
 | --- | --- |
-| 中文候选增强（实验） | V0.6.0 原生候选增强：独立完整整组实码查表、同码反查及派发诊断，旧版本 Release 保留 |
+| 中文候选增强（实验） | V0.7.0 原生候选增强：独立完整整组实码查表、同码反查及派发诊断，旧版本 Release 保留 |
 | 三列九键 · 独立候选（实验） | 独立三列九键布局＋标记折叠＋完整读音候选，不调用原生 T9；需单独开启及布局校准 |
 
 新三列九键安装及真机测试说明见 [README.zh9.md](README.zh9.md)。旧候选插件说明见 [README.zh-CN.md](README.zh-CN.md)。
