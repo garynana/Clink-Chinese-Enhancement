@@ -1,0 +1,10 @@
+# Generated local files (the workflow publishes exact verified release bytes)
+build/
+manifest.json
+plugin_generated.py
+*.clinkplugin
+*.zip
+__pycache__/
+*.pyc
+.env
+.env.*
