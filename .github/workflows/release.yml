@@ -1,0 +1,68 @@
+name: Build and release Clink plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clink-plugin-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, validate, and simulate
+        run: python3 tools/build-manifest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clink-release-assets
+          path: |
+            build/local-chinese-candidate-enhance.clinkplugin
+            manifest.json
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs: verify
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: clink-release-assets
+      - name: Publish immutable plugin artifact and latest manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=build/local-chinese-candidate-enhance.clinkplugin
+          python3 -c 'import hashlib,json,pathlib; m=json.load(open("manifest.json")); a=m["plugins"][0]["asset"]; p=pathlib.Path("build") / a["path"]; b=p.read_bytes(); assert a["sha256"]==hashlib.sha256(b).hexdigest() and a["byteCount"]==len(b)'
+          tag=$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [ "$draft" = true ]; then
+              gh release upload "$tag" "$asset" manifest.json --clobber
+              gh release edit "$tag" --draft=false --latest
+            else
+              # Never modify already-published plugin bytes. Verify the remote asset first.
+              tmp=$(mktemp -d)
+              gh release download "$tag" -p "$(basename "$asset")" -D "$tmp"
+              cmp "$asset" "$tmp/$(basename "$asset")"
+              gh release upload "$tag" manifest.json --clobber
+              gh release edit "$tag" --latest
+            fi
+          else
+            gh release create "$tag" "$asset" manifest.json \
+              --target "$GITHUB_SHA" --title "中文候选增强 experimental" --draft --generate-notes
+            gh release edit "$tag" --draft=false --latest
+          fi
