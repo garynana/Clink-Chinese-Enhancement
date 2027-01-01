@@ -33,7 +33,7 @@ source+="\n"+core
 package={
  "id":"local-chinese-candidate-enhance","name":"中文候选增强（实验）",
  "icon":"text.bubble","summary":"补充精确拼音候选、九键数字对照及可选联想，不替换原生引擎。",
- "version":"0.2.0","author":"Local Chinese Candidate Lab","enabled":False,"source":source}
+ "version":"0.3.0","author":"Local Chinese Candidate Lab","enabled":False,"source":source}
 out=Path(os.environ.get("CLINK_PLUGIN_OUTPUT", str(BASE / ("chinese-candidate-enhance-v" + package["version"] + ".clinkplugin"))))
 payload=json.dumps(package,ensure_ascii=False,indent=2)
 assert len(source.encode())<64000, len(source.encode())

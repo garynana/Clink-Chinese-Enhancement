@@ -1,5 +1,4 @@
 # Clink Chinese candidate booster. No text rewriting, no network, no raw-input log.
-import re
 
 DIGIT_MAP = {"a":"2","b":"2","c":"2","d":"3","e":"3","f":"3","g":"4","h":"4","i":"4","j":"5","k":"5","l":"5","m":"6","n":"6","o":"6","p":"7","q":"7","r":"7","s":"7","t":"8","u":"8","v":"8","w":"9","x":"9","y":"9","z":"9"}
 GROUP_MAP = {"abc":"2","def":"3","ghi":"4","jkl":"5","mno":"6","pqrs":"7","tuv":"8","wxyz":"9"}
@@ -7,7 +6,11 @@ GROUP_MAP = {"abc":"2","def":"3","ghi":"4","jkl":"5","mno":"6","pqrs":"7","tuv":
 def fresh_counts():
     return {"calls":0,"latin":0,"digits":0,"empty":0,"other":0,"hits":0,"choices":0,
             "remap":0,"remap_hits":0,"group_keys":0,"digit_keys":0,"single_keys":0,"other_keys":0,
-            "capture_hits":0,"layout_blocked":0,"plane_blocked":0}
+            "capture_hits":0,"layout_blocked":0,"plane_blocked":0,
+            "capture_tries":0,"queued":0,"max_pending":0,"key_disarmed":0,"key_guard":0,
+            "field_events":0,"word_events":0,"suggestion_events":0,"backspace_events":0,
+            "close_events":0,"language_events":0,"pending_clears":0,"source_changes":0,
+            "empty_with_pending":0,"latin_with_pending":0,"short_readings":0}
 
 def initial():
     return {"enabled":False,"t9":False,"context_hint":False,"learn":False,"diagnostics":False,
@@ -44,6 +47,8 @@ def native_layout_active(state):
     return known_native_t9(ident) or ident == state.get("bound_native","")
 
 def reset_pending(state,valid):
+    if state.get("pending",""):
+        count_event(state,"pending_clears")
     # Only in-flight physical key codes; never logged. Clear at boundaries
     # and before Clink saves keyboard state on close.
     state["pending"] = ""
@@ -55,7 +60,7 @@ def settings(state):
     count=state.get("counts",{})
     ident=current_layout()
     return vstack([
-        text("中文候选增强 · 原生九键适配 V0.2",weight="semibold"),
+        text("中文候选增强 · 原生九键适配 V0.3",weight="semibold"),
         text("仅补充候选，不修改原生输入或自动纠错。",size=13),
         toggle("启用候选增强",state.get("enabled",False),action="enabled"),
         toggle("原生九键适配（同码反查/分组事件）",state.get("t9",False),action="t9"),
@@ -74,6 +79,15 @@ def settings(state):
         text("按键事件：整组 "+str(count.get("group_keys",0))+" / 数字 "+str(count.get("digit_keys",0))+
              " / 单字母 "+str(count.get("single_keys",0))+" / 其他 "+str(count.get("other_keys",0)),size=13),
         text("布局未识别 "+str(count.get("layout_blocked",0))+" / 非字母平面 "+str(count.get("plane_blocked",0)),size=13),
+        text("实码入队 "+str(count.get("queued",0))+" / 当前长度 "+str(len(state.get("pending","")))+
+             " / 最长 "+str(count.get("max_pending",0))+" / 实码检索 "+str(count.get("capture_tries",0))+
+             " / 未就绪 "+str(count.get("key_disarmed",0))+" / 键位拦截 "+str(count.get("key_guard",0)),size=13),
+        text("挂起期间：空回调 "+str(count.get("empty_with_pending",0))+" / 字母回调 "+str(count.get("latin_with_pending",0))+
+             " / 短读音 "+str(count.get("short_readings",0)),size=13),
+        text("边界：字段 "+str(count.get("field_events",0))+" / 完词 "+str(count.get("word_events",0))+
+             " / 选词 "+str(count.get("suggestion_events",0))+" / 退格 "+str(count.get("backspace_events",0))+
+             " / 关闭 "+str(count.get("close_events",0))+" / 语言 "+str(count.get("language_events",0))+
+             " / 清空 "+str(count.get("pending_clears",0))+" / 源切换 "+str(count.get("source_changes",0)),size=13),
         button("清除学习记录","reset_learn",style="destructive"),
         button("清除诊断计数","reset_counts",style="destructive")
     ])
@@ -82,7 +96,7 @@ def on_action(action,value,state):
     if action in ["enabled","t9","context_hint","learn","diagnostics"]:
         state[action] = value == True
         if action in ["enabled","t9"]:
-            reset_pending(state,False)
+            reset_pending(state,state.get("enabled",False) and state.get("t9",False) and state.get("field_kind","")=="default")
         if action == "learn" and not value:
             state["learned"] = {}
         if action == "diagnostics" and not value:
@@ -102,24 +116,29 @@ def on_action(action,value,state):
     return state
 
 def on_field(kind,state):
+    count_event(state,"field_events")
     state["field_kind"] = kind
     reset_pending(state,kind=="default")
     return state
 
 def on_close(state):
+    count_event(state,"close_events")
     state["field_kind"] = ""
     reset_pending(state,False)
     return state
 
 def on_language(code,state):
+    count_event(state,"language_events")
     reset_pending(state,False)
     return state
 
 def on_word(word,state):
+    count_event(state,"word_events")
     reset_pending(state,True)
     return state
 
 def on_backspace(state):
+    count_event(state,"backspace_events")
     if state.get("pending_valid",False):
         state["pending"]=state.get("pending","")[:-1]
     return state
@@ -141,9 +160,17 @@ def count_event(state,label):
 
 def normalize(word):
     raw=str(word).lower()
-    if len(raw)>48 or not re.match(r"^[a-zü' ]+$",raw):
+    if len(raw)>48:
         return ""
-    return raw.replace("ü","v").replace("'","").replace(" ","")
+    out=""
+    for ch in raw:
+        if ch=="ü":
+            out=out+"v"
+        elif ch in DIGIT_MAP:
+            out=out+ch
+        elif ch not in ["'"," "]:
+            return ""
+    return out
 
 def to_digits(reading):
     out=""
@@ -164,8 +191,21 @@ def letter_plane():
         return False
     return plane in ["abc","letters","letter","alphabetic","alphabet","text"]
 
+def digit_string(word):
+    if not word:
+        return False
+    for ch in word:
+        if ch not in "0123456789":
+            return False
+    return True
+
 def valid_digits(word):
-    return re.match(r"^[2-9]{4,30}$",word) != None
+    if len(word)<4 or len(word)>30:
+        return False
+    for ch in word:
+        if ch not in "23456789":
+            return False
+    return True
 
 def on_key(key,state):
     if not allowed(state) or not state.get("enabled",False) or not state.get("t9",False):
@@ -188,38 +228,28 @@ def on_key(key,state):
         count_event(state,"other_keys")
         reset_pending(state,raw in [" ","\n","return","space"])
         return state
-    if not native_layout_active(state) or not letter_plane() or not state.get("pending_valid",False):
+    if not native_layout_active(state) or not letter_plane():
+        count_event(state,"key_guard")
         reset_pending(state,False)
+        return state
+    if not state.get("pending_valid",False):
+        count_event(state,"key_disarmed")
         return state
     ident=current_layout()
     old=state.get("pending","")
     if len(old)>=30 or (old and (state.get("pending_layout","")!=ident or state.get("pending_source","")!=kind)):
+        count_event(state,"source_changes")
         reset_pending(state,False)
         return state
     state["pending"]=old+digit
     state["pending_layout"]=ident
     state["pending_source"]=kind
+    count_event(state,"queued")
+    if state.get("diagnostics",False):
+        counts=state.get("counts",{})
+        counts["max_pending"]=max(counts.get("max_pending",0),len(state["pending"]))
+        state["counts"]=counts
     return state
-
-def near_code(a,b):
-    # Only compare the two independently obtained codes. No fuzzy lookup:
-    # a candidate can be offered solely from a complete indexed sequence.
-    if a==b:
-        return True
-    if not a or not b or abs(len(a)-len(b))>1:
-        return False
-    if len(a)==len(b):
-        diff=0
-        for i in range(len(a)):
-            if a[i]!=b[i]:
-                diff+=1
-        return diff==1
-    longer=a if len(a)>len(b) else b
-    shorter=b if len(a)>len(b) else a
-    for i in range(len(longer)):
-        if longer[:i]+longer[i+1:]==shorter:
-            return True
-    return False
 
 def ranked(indices,state,cap):
     if not indices:
@@ -251,7 +281,7 @@ def suggestions(word,state):
     reading=normalize(raw)
     if raw=="":
         count_event(state,"empty")
-    elif re.match(r"^[0-9]+$",raw):
+    elif digit_string(raw):
         count_event(state,"digits")
     elif reading:
         count_event(state,"latin")
@@ -261,6 +291,9 @@ def suggestions(word,state):
     if not state.get("enabled",False):
         return []
     if raw=="":
+        if state.get("pending",""):
+            count_event(state,"empty_with_pending")
+        # Never offer a pending code on an empty/native post-commit callback.
         result=context_next(state)
     else:
         result=ranked(PINYIN.get(reading,[]),state,1) if reading else []
@@ -274,7 +307,21 @@ def suggestions(word,state):
                 return []
             else:
                 code=raw if valid_digits(raw) else to_digits(reading)
-                if valid_digits(code):
+                pending=state.get("pending","")
+                if reading and pending:
+                    count_event(state,"latin_with_pending")
+                if reading and not valid_digits(code):
+                    count_event(state,"short_readings")
+                # Actual native group events are independent of the guessed
+                # reading callback. A complete captured code is authoritative;
+                # never substitute a guessed prefix when that code has no match.
+                complete=(reading or valid_digits(raw)) and state.get("pending_valid",False) and state.get("pending_layout","")==current_layout() and valid_digits(pending)
+                if complete:
+                    count_event(state,"capture_tries")
+                    result=ranked(T9.get(pending,[]),state,2)
+                    if result:
+                        count_event(state,"capture_hits")
+                elif valid_digits(code):
                     count_event(state,"remap")
                     mapped=ranked(T9.get(code,[]),state,2)
                     if mapped:
@@ -285,18 +332,12 @@ def suggestions(word,state):
                                     result.append(item)
                         else:
                             result=mapped[:1]
-                    pending=state.get("pending","")
-                    if (state.get("pending_valid",False) and state.get("pending_layout","")==current_layout()
-                        and valid_digits(pending) and near_code(pending,code)):
-                        physical=ranked(T9.get(pending,[]),state,1)
-                        if physical:
-                            count_event(state,"capture_hits")
-                            result=physical + [item for item in result if item not in physical][:1]
     if result:
         count_event(state,"hits")
     return result
 
 def on_suggestion(word,state):
+    count_event(state,"suggestion_events")
     reset_pending(state,True)
     if not state.get("enabled",False) or not allowed(state):
         return state
