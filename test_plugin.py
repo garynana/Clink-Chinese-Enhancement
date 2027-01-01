@@ -1,7 +1,7 @@
 import json, time, unittest, re, os
 from pathlib import Path
 ROOT=Path(__file__).parent
-plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.3.0.clinkplugin"))).read_text(encoding="utf-8"))
+plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.5.0.clinkplugin"))).read_text(encoding="utf-8"))
 class Test(unittest.TestCase):
     def setUp(self):
         self.host={"lang":"zh-Hans","layout":"zh-pinyin-12-key","context":{"plane":"letters","before":"","selected":""},"reads":0}
@@ -102,10 +102,41 @@ class Test(unittest.TestCase):
         self.assertIsNotNone(self.ns["settings"](self.state))
     def test_indexes(self):
         tr=str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999")
-        for p,indices in self.ns["PINYIN"].items():
-            self.assertTrue(p.isascii() and p.isalpha())
-            self.assertTrue(set(indices).issubset(self.ns["T9"][p.translate(tr)]))
-        self.assertGreater(len(self.ns["WORDS"]),600)
+        expected={}
+        for line in (ROOT/"lexicon.tsv").read_text(encoding="utf-8-sig").splitlines():
+            if not line.strip(): continue
+            p,raw=line.split("\t",1);p=p.replace(" ","")
+            for w in raw.split("|"):expected.setdefault(p,set()).add(w)
+        for line in (ROOT/"aosp_subset.tsv").read_text(encoding="utf8").splitlines():
+            if not line or line.startswith("#"): continue
+            w,p,f=line.split("\t");expected.setdefault(p,set()).add(w)
+        for p,words in expected.items():
+            code=p.translate(tr)
+            exact={self.ns["WORDS"][i] for i in self.ns["lookup_ids"](code,p)}
+            keypad={self.ns["WORDS"][i] for i in self.ns["lookup_ids"](code)}
+            self.assertEqual(exact,words)
+            self.assertTrue(exact<=keypad)
+        self.assertGreaterEqual(len(self.ns["WORDS"]),1250)
+    def test_expanded_common_words(self):
+        self.change("enabled",True)
+        sample={"ha ha":"哈哈","ran hou":"然后","peng you":"朋友","yi hou":"以后","zhe li":"这里",
+                "er qie":"而且","huo zhe":"或者","yi zhi":"一直","shi qing":"事情","zhi you":"只有",
+                "dian hua":"电话","yi ban":"一般","hui lai":"回来","wan shang":"晚上","suo you":"所有",
+                "zhe xie":"这些","zhun bei":"准备","fei chang":"非常","kan dao":"看到","hen duo":"很多",
+                "zi ji":"自己","jin xing":"进行","ying gai":"应该","wu fa":"无法","gong tong":"共同"}
+        for p,w in sample.items():
+            self.assertIn(w,[self.ns["WORDS"][i] for i in self.ns["lookup_ids"](p.replace(" ","").translate(str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999")),p.replace(" ",""))])
+    def test_lexicon_rank_and_revision(self):
+        state=self.state
+        state["learn"]=True;state["learned"]={"1":30};state["lexicon_revision"]="old"
+        self.ns["ranked"]([1,2],state,2)
+        self.assertEqual(state["learned"],{})
+        self.assertEqual(state["lexicon_revision"],self.ns["LEXICON_REVISION"])
+        # Static rank is encoded as ID; exact pinyin restricts same-T9 collisions.
+        ids=self.ns["lookup_ids"]("866474","tongshi")
+        if ids:
+            self.assertEqual(self.ns["ranked"](ids,state,2),[self.ns["WORDS"][i] for i in sorted(ids)[:2]])
+
     def test_native_latin_remap(self):
         self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
         self.assertIn("微信", self.query("wei yin"))
@@ -221,6 +252,29 @@ class Test(unittest.TestCase):
         self.ns["on_language"]("en",self.state)
         self.assertNotIn("微信",self.query("g"))
         self.assertEqual(self.state["pending"],"")
+
+    def test_frequency_collision_and_optional_context(self):
+        ids=self.ns["lookup_ids"]("542694")
+        self.assertEqual([self.ns["WORDS"][i] for i in sorted(ids)],["联系","建议","交易"])
+        self.host["context"]["before"]="给个"
+        self.assertEqual(self.ns["ranked"](ids,self.state,2),["联系","建议"])
+        self.assertEqual(self.host["reads"],0)
+        self.change("context_hint",True)
+        self.assertEqual(self.ns["ranked"](ids,self.state,2),["建议","联系"])
+        self.assertEqual(self.host["reads"],1)
+        self.assertNotIn("给个",str(self.state))
+        self.assertEqual([self.ns["WORDS"][i] for i in self.ns["lookup_ids"]("542694","jianyi")],["建议"])
+
+    def test_aosp_license_and_manifest_budget(self):
+        source=plugin["source"]
+        start=source.index("# Copyright (c) 2009, The Android Open Source Project")
+        end=source.index("LEXICON_REVISION =")
+        part=" ".join(l[2:] for l in source[start:end].splitlines() if l.startswith("# "))
+        upstream=(ROOT/"licenses"/"AOSP-PinyinIME-NOTICE.txt").read_text(encoding="utf8")
+        self.assertEqual(" ".join(part.split())," ".join(upstream.split()))
+        self.assertIn("d33f2e4bf1660146f1d9610f48975d66f638126c",source)
+        self.assertLess(len(source.encode("utf8")),64000)
+        self.assertLess(len(json.dumps(plugin,ensure_ascii=False,indent=2).encode("utf8"))+1,66000)
 
     def test_performance(self):
         self.change("enabled",True)
