@@ -1,13 +1,12 @@
 import json, time, unittest, re, os
 from pathlib import Path
 ROOT=Path(__file__).parent
-plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.1.0.clinkplugin"))).read_text(encoding="utf-8"))
+plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.2.0.clinkplugin"))).read_text(encoding="utf-8"))
 class Test(unittest.TestCase):
     def setUp(self):
-        self.host={"lang":"zh-Hans","context":{"plane":"letters","before":"","selected":""},"reads":0}
+        self.host={"lang":"zh-Hans","layout":"zh-pinyin-12-key","context":{"plane":"letters","before":"","selected":""},"reads":0}
         def setting(name):
-            assert name=="language"
-            return self.host["lang"]
+            return self.host["lang"] if name=="language" else self.host["layout"]
         def context():
             self.host["reads"]+=1
             return self.host["context"]
@@ -77,7 +76,7 @@ class Test(unittest.TestCase):
         self.change("diagnostics",True)
         for read in ["nihao","23456","","unknown@secret"]:
             self.assertEqual(self.query(read),[])
-        self.assertEqual(self.state["counts"],{"calls":4,"latin":1,"digits":1,"empty":1,"other":1,"hits":0,"choices":0})
+        self.assertEqual({k:self.state["counts"][k] for k in ["calls","latin","digits","empty","other","hits","choices"]},{"calls":4,"latin":1,"digits":1,"empty":1,"other":1,"hits":0,"choices":0})
         self.assertNotIn("unknown@secret",str(self.state))
         self.ns["on_action"]("reset_counts",None,self.state)
         self.assertEqual(self.state["counts"]["calls"],0)
@@ -107,6 +106,66 @@ class Test(unittest.TestCase):
             self.assertTrue(p.isascii() and p.isalpha())
             self.assertTrue(set(indices).issubset(self.ns["T9"][p.translate(tr)]))
         self.assertGreater(len(self.ns["WORDS"]),600)
+    def test_native_latin_remap(self):
+        self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
+        self.assertIn("微信", self.query("wei yin"))
+        self.assertIn("输入法", self.query("shu su da"))
+        self.assertEqual(self.state["counts"]["remap_hits"],2)
+        # These two real-device guessed readings do not share the full target code.
+        self.assertNotIn("微信", self.query("wei yi"))
+        self.assertNotIn("输入法", self.query("shu shu da"))
+        # A QWERTY layout cannot use the T9 remap even when the switch is on.
+        self.host["layout"]="chinese-pinyin-qwerty"
+        self.assertNotIn("微信", self.query("wei yin"))
+        self.assertNotIn("输入法", self.query("shu su da"))
+        self.assertEqual(self.query("weixin"),["微信"])
+    def test_physical_group_exact(self):
+        self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
+        self.ns["on_field"]("default",self.state)
+        group={"2":"ABC","3":"DEF","4":"GHI","5":"JKL","6":"MNO","7":"PQRS","8":"TUV","9":"WXYZ"}
+        tr=str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999")
+        for p,guess,target in [("weixin","wei yi","微信"),("shurufa","shu shu da","输入法")]:
+            for digit in p.translate(tr):
+                self.ns["on_key"](group[digit],self.state)
+            self.assertIn(target,self.query(guess))
+            self.ns["on_suggestion"](target,self.state)
+            self.assertEqual(self.state["pending"],"")
+        self.assertEqual(self.state["counts"]["capture_hits"],2)
+        self.assertEqual(self.state["counts"]["group_keys"],13)
+    def test_capture_fail_closed(self):
+        self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
+        self.ns["on_field"]("default",self.state)
+        for key in ["w","e","i","x","i","n"]:
+            self.ns["on_key"](key,self.state)
+        self.assertFalse(self.state["pending_valid"])
+        self.assertNotIn("微信",self.query("wei yi"))
+        self.assertEqual(self.state["counts"]["single_keys"],6)
+        self.ns["on_field"]("default",self.state)
+        for key in ["WXYZ","DEF","GHI","WXYZ","GHI","MNO"]:
+            self.ns["on_key"](key,self.state)
+        self.ns["on_backspace"](self.state)
+        self.assertNotIn("微信",self.query("wei yi"))
+        self.ns["on_close"](self.state)
+        self.assertEqual(self.state["pending"],"")
+        self.assertEqual(self.query("wei yi"),[])
+    def test_layout_bind_and_sensitive(self):
+        self.change("enabled",True);self.change("t9",True)
+        self.host["layout"]="unknown-native-id"
+        self.assertNotIn("微信",self.query("wei yin"))
+        self.change("bind_native",None)
+        self.assertIn("微信",self.query("wei yin"))
+        self.host["layout"]="qwerty"
+        self.change("bind_native",None)
+        self.assertNotIn("微信",self.query("wei yin"))
+        self.host["layout"]="zh-pinyin-12-key"
+        self.host["context"]["plane"]="numbers"
+        self.assertEqual(self.query("wei yin"),[])
+        self.host["context"]["plane"]="letters"
+        self.ns["on_field"]("password",self.state)
+        self.ns["on_key"]("ABC",self.state)
+        self.assertEqual(self.query("wei yin"),[])
+        self.assertEqual(self.state["pending"],"")
+
     def test_performance(self):
         self.change("enabled",True)
         start=time.perf_counter()
