@@ -20,8 +20,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-Scope: the independent source code, original curated lexicon and documentation
-of this repository only. No Clink software, WeType database, other keyboard
-resources, brand artwork, private typing data, or third-party dictionaries are
-included or licensed by this document. All product names remain their respective
-owners' property. Official and community repositories are referenced only.
+Scope: MIT applies only to the independent source code, original curated lexicon
+and documentation of this repository. The AOSP PinyinIME data subset
+(aosp_subset.tsv and its generated packed representation) is separately
+licensed Apache-2.0, Copyright (c) 2009 The Android Open Source Project.
+See licenses/AOSP-PinyinIME-NOTICE.txt and AOSP-SOURCE.md. No proprietary
+keyboard database, brand artwork, private typing data or other user data
+is included or licensed by this document. All product names remain their
+respective owners' property.
