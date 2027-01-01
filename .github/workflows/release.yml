@@ -1,4 +1,4 @@
-name: Build and release Clink plugin
+name: Build and release Clink plugins
 
 on:
   push:
@@ -19,13 +19,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build, validate, and simulate
+      - name: Build, validate, and simulate both independent plugins
         run: python3 tools/build-manifest.py
       - uses: actions/upload-artifact@v4
         with:
           name: clink-release-assets
           path: |
-            build/local-chinese-candidate-enhance.clinkplugin
+            build/*.clinkplugin
             manifest.json
           if-no-files-found: error
 
@@ -40,29 +40,42 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: clink-release-assets
-      - name: Publish immutable plugin artifact and latest manifest
+      - name: Publish immutable plugin artifacts and latest manifest
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          asset=build/local-chinese-candidate-enhance.clinkplugin
-          python3 -c 'import hashlib,json,pathlib; m=json.load(open("manifest.json")); a=m["plugins"][0]["asset"]; p=pathlib.Path("build") / a["path"]; b=p.read_bytes(); assert a["sha256"]==hashlib.sha256(b).hexdigest() and a["byteCount"]==len(b)'
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          manifest=json.load(open("manifest.json"))
+          expected={"local-chinese-candidate-enhance","local-zh9-lab"}
+          assert {entry["id"] for entry in manifest["plugins"]}==expected
+          for entry in manifest["plugins"]:
+              a=entry["asset"]; p=pathlib.Path("build")/a["path"]; b=p.read_bytes()
+              assert a["sha256"]==hashlib.sha256(b).hexdigest()
+              assert a["byteCount"]==len(b)
+          PY
           tag=$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')
+          shopt -s nullglob
+          assets=(build/*.clinkplugin)
+          test "${#assets[@]}" = 2
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             if [ "$draft" = true ]; then
-              gh release upload "$tag" "$asset" manifest.json --clobber
+              gh release upload "$tag" "${assets[@]}" manifest.json --clobber
               gh release edit "$tag" --draft=false --latest
             else
-              # Never modify already-published plugin bytes. Verify the remote asset first.
+              # Never alter already-published plugin bytes.
               tmp=$(mktemp -d)
-              gh release download "$tag" -p "$(basename "$asset")" -D "$tmp"
-              cmp "$asset" "$tmp/$(basename "$asset")"
+              for asset in "${assets[@]}"; do
+                gh release download "$tag" -p "$(basename "$asset")" -D "$tmp"
+                cmp "$asset" "$tmp/$(basename "$asset")"
+              done
               gh release upload "$tag" manifest.json --clobber
               gh release edit "$tag" --latest
             fi
           else
-            gh release create "$tag" "$asset" manifest.json \
-              --target "$GITHUB_SHA" --title "中文候选增强 experimental" --draft --generate-notes
+            gh release create "$tag" "${assets[@]}" manifest.json \
+              --target "$GITHUB_SHA" --title "Clink 中文增强 · 独立三列九键实验" --draft --generate-notes
             gh release edit "$tag" --draft=false --latest
           fi
