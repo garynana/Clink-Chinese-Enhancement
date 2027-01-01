@@ -1,3 +1,5 @@
+> V0.6 compatibility release restores the original V0.3 lexicon. The AOSP-derived subset described here remains in the repository for reproducibility of historical V0.5 only; the current native plugin does not include it.
+
 # References and third-party notices
 
 ## AOSP PinyinIME (new native candidate plugin data)

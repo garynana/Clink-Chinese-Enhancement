@@ -1,3 +1,5 @@
+> V0.6 compatibility release restores the original V0.3 lexicon. The AOSP-derived subset described here remains in the repository for reproducibility of historical V0.5 only; the current native plugin does not include it.
+
 # AOSP PinyinIME data provenance (native candidate plugin only)
 
 The `aosp_subset.tsv` file is a modified subset of the Android Open Source
