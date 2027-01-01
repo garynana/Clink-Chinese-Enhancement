@@ -1,7 +1,7 @@
 import json, time, unittest, re, os
 from pathlib import Path
 ROOT=Path(__file__).parent
-plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.2.0.clinkplugin"))).read_text(encoding="utf-8"))
+plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.3.0.clinkplugin"))).read_text(encoding="utf-8"))
 class Test(unittest.TestCase):
     def setUp(self):
         self.host={"lang":"zh-Hans","layout":"zh-pinyin-12-key","context":{"plane":"letters","before":"","selected":""},"reads":0}
@@ -164,6 +164,62 @@ class Test(unittest.TestCase):
         self.ns["on_field"]("password",self.state)
         self.ns["on_key"]("ABC",self.state)
         self.assertEqual(self.query("wei yin"),[])
+        self.assertEqual(self.state["pending"],"")
+
+    def test_native_real_trace_75_callbacks_23_groups(self):
+        self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
+        self.ns["on_field"]("default",self.state)
+        group={"2":"ABC","3":"DEF","4":"GHI","5":"JKL","6":"MNO","7":"PQRS","8":"TUV","9":"WXYZ"}
+        events=0
+        for digits,target,wrong in [("934946","微信","wei xing"),("7487832","输入法","shu fu qu"),
+                                    ("64426","你好","ni hao"),("64426","你好","g")]:
+            for index,digit in enumerate(digits):
+                # Many native callbacks happen before/after group events and
+                # return only an empty token or one guessed Latin letter.
+                self.query("")
+                self.ns["on_key"](group[digit],self.state)
+                value=self.query(wrong if index==len(digits)-1 else "g")
+                events+=1
+                if events<=13: self.query("")
+                if events<=16:
+                    before=self.state["pending"]
+                    self.query("g")  # duplicated candidate callback, not a second key
+                    self.assertEqual(self.state["pending"],before)
+            self.assertIn(target,value)
+            self.ns["on_suggestion"](target,self.state)
+            self.assertEqual(self.state["pending"],"")
+        counts=self.state["counts"]
+        self.assertEqual(counts["calls"],75)
+        self.assertEqual(counts["group_keys"],23)
+        self.assertEqual(counts["queued"],23)
+        self.assertEqual(counts["max_pending"],7)
+        self.assertGreaterEqual(counts["capture_hits"],4)
+        self.assertEqual(counts["empty"],36)
+        self.assertEqual(counts["latin"],39)
+    def test_no_guess_prefix_when_physical_tail_exists(self):
+        self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
+        self.ns["on_field"]("default",self.state)
+        group={"2":"ABC","3":"DEF","4":"GHI","5":"JKL","6":"MNO","7":"PQRS","8":"TUV","9":"WXYZ"}
+        for d in "9349469": self.ns["on_key"](group[d],self.state)
+        self.assertNotIn("微信",self.query("wei xin"))
+        self.ns["on_backspace"](self.state)
+        self.assertIn("微信",self.query("g"))
+        self.assertEqual(self.query(""),[])
+        self.ns["on_word"]("微信",self.state)
+        self.assertNotIn("微信",self.query("g"))
+        self.assertEqual(self.state["pending"],"")
+        self.assertEqual(self.state["counts"]["backspace_events"],1)
+        self.assertEqual(self.state["counts"]["word_events"],1)
+    def test_no_capture_after_field_or_language_boundary(self):
+        self.change("enabled",True);self.change("t9",True)
+        self.ns["on_field"]("default",self.state)
+        for k in ["WXYZ","DEF","GHI","WXYZ","GHI","MNO"]: self.ns["on_key"](k,self.state)
+        self.assertIn("微信",self.query("g"))
+        self.ns["on_field"]("default",self.state)
+        self.assertNotIn("微信",self.query("g"))
+        for k in ["WXYZ","DEF","GHI","WXYZ","GHI","MNO"]: self.ns["on_key"](k,self.state)
+        self.ns["on_language"]("en",self.state)
+        self.assertNotIn("微信",self.query("g"))
         self.assertEqual(self.state["pending"],"")
 
     def test_performance(self):
