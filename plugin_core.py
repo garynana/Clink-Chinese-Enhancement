@@ -12,11 +12,11 @@ def fresh_counts():
             "close_events":0,"language_events":0,"pending_clears":0,"source_changes":0,
             "empty_with_pending":0,"latin_with_pending":0,"short_readings":0,
             "key_in":0,"sg_in":0,"field_denied":0,"lang_denied":0,"lang_error":0,"lang_variant":0,
-            "disabled":0,"t9_off":0,"field_default":0,"field_search":0,"field_other":0}
+            "disabled":0,"t9_off":0,"field_default":0,"field_search":0,"field_other":0,"known_special":0,"unknown_field":0}
 
 def initial():
     return {"enabled":False,"t9":False,"context_hint":False,"learn":False,"diagnostics":False,
-            "field_kind":"","learned":{},"bound_native":"","pending":"","pending_layout":"",
+            "field_kind":"","learned":{},"lexicon_revision":LEXICON_REVISION,"bound_native":"","pending":"","pending_layout":"",
             "pending_source":"","pending_valid":False,"counts":fresh_counts()}
 
 def current_layout():
@@ -62,7 +62,7 @@ def settings(state):
     count=state.get("counts",{})
     ident=current_layout()
     return vstack([
-        text("中文候选增强 · 原生九键适配 V0.7",weight="semibold"),
+        text("中文候选增强 · 原生九键适配 V0.8",weight="semibold"),
         text("仅补充候选，不修改原生输入或自动纠错。",size=13),
         toggle("启用候选增强",state.get("enabled",False),action="enabled"),
         toggle("原生九键适配（同码反查/分组事件）",state.get("t9",False),action="t9"),
@@ -77,6 +77,7 @@ def settings(state):
         text("门控: field "+str(count.get("field_denied",0))+" / language "+str(count.get("lang_denied",0))+" / variant "+str(count.get("lang_variant",0))+" / error "+str(count.get("lang_error",0)),size=13),
         text("开关拦截: disabled "+str(count.get("disabled",0))+" / T9 off "+str(count.get("t9_off",0)),size=13),
         text("字段: default "+str(count.get("field_default",0))+" / search "+str(count.get("field_search",0))+" / other "+str(count.get("field_other",0)),size=13),
+        text("other: special "+str(count.get("known_special",0))+" / unknown "+str(count.get("unknown_field",0)),size=12),
         text("调用 "+str(count.get("calls",0))+" / 全拼 "+str(count.get("latin",0))+
              " / 数字 "+str(count.get("digits",0))+" / 空 "+str(count.get("empty",0))+
              " / 其他 "+str(count.get("other",0))+" / 命中 "+str(count.get("hits",0)),size=13),
@@ -122,13 +123,13 @@ def on_action(action,value,state):
     return state
 
 def on_field(kind,state):
-    # V0.5 used a different word-ID order; discard those learned IDs once.
-    if state.get("lexicon_revision","") and state.get("lexicon_revision","")!="legacy03":
-        state["learned"]={}
-        state["lexicon_revision"]="legacy03"
+    # Do not carry learned numeric IDs across an index revision.
+    ensure_lexicon_revision(state)
     count_event(state,"field_events")
     category=kind if kind in ["default","search"] else "other"
     count_event(state,"field_"+category)
+    if category=="other":
+        count_event(state,"known_special" if kind in ["email","url","number","phone","password"] else "unknown_field")
     state["field_kind"] = category
     reset_pending(state,category=="default")
     return state
@@ -282,11 +283,74 @@ def on_key(key,state):
         state["counts"]=counts
     return state
 
+def pinyin_fingerprint(reading):
+    # Each letter is encoded by its position in its known T9 group.
+    # Pack three 2-bit positions per ASCII symbol. Code length disambiguates pad.
+    acc=0
+    n=0
+    out=""
+    for ch in reading:
+        pos=LETTER_OFFSET.get(ch,-1)
+        if pos<0:
+            return ""
+        acc=acc*4+pos
+        n+=1
+        if n==3:
+            out=out+ID_ALPHABET[acc]
+            acc=0
+            n=0
+    if n==1:
+        out=out+ID_ALPHABET[acc*16]
+    elif n==2:
+        out=out+ID_ALPHABET[acc*4]
+    return out
+
+def lookup_ids(code,reading=""):
+    if not code:
+        return []
+    key=""
+    for pos in range(0,len(code),2):
+        if pos+1<len(code):
+            key=key+ID_ALPHABET[DIGIT_VALUE[code[pos]]*8+DIGIT_VALUE[code[pos+1]]]
+        else:
+            key=key+"~"+code[pos]
+    bucket=CODEBOOK.get(key[:1],"")
+    marker="!"+key[1:]+":"
+    if marker not in bucket:
+        return []
+    packed=bucket.split(marker)[1].split("!")[0]
+    if not packed:
+        return []
+    width=(len(code)+2)//3
+    fp=pinyin_fingerprint(reading) if reading else ""
+    if reading and not fp:
+        return []
+    out=[]
+    for part in packed.split("|"):
+        if reading and part[:width]!=fp:
+            continue
+        for pos in range(width,len(part),2):
+            idx=ID_VALUE[part[pos]]*64+ID_VALUE[part[pos+1]]
+            if idx not in out:
+                out.append(idx)
+    return out
+
+def ensure_lexicon_revision(state):
+    if state.get("lexicon_revision","")!=LEXICON_REVISION:
+        # IDs are frequency ranks in this revision, never carry old selections
+        # across changed dictionary order.
+        state["learned"]={}
+        state["lexicon_revision"]=LEXICON_REVISION
+
 def ranked(indices,state,cap):
+    ensure_lexicon_revision(state)
     if not indices:
         return []
     learned=state.get("learned",{}) if state.get("learn",False) else {}
-    seq=sorted(indices,key=lambda i:(-learned.get(str(i),0),i))
+    # Only when explicitly enabled, and only for collisions already matching
+    # the complete code: rank a known continuation before other candidates.
+    preferred=context_next(state) if state.get("context_hint",False) and len(indices)>1 else []
+    seq=sorted(indices,key=lambda i:((-1 if WORDS[i] in preferred else 0),-learned.get(str(i),0),(-1 if LEGACY[i]=="Y" else 0),i))
     return [WORDS[i] for i in seq[:cap]]
 
 def context_next(state):
@@ -329,7 +393,7 @@ def suggestions(word,state):
         # Never offer a pending code on an empty/native post-commit callback.
         result=context_next(state)
     else:
-        result=ranked(PINYIN.get(reading,[]),state,1) if reading else []
+        result=ranked(lookup_ids(to_digits(reading),reading),state,1) if reading else []
         if state.get("t9",False):
             if not native_layout_active(state):
                 count_event(state,"layout_blocked")
@@ -351,12 +415,12 @@ def suggestions(word,state):
                 complete=(reading or valid_digits(raw)) and state.get("pending_valid",False) and state.get("pending_layout","")==current_layout() and valid_digits(pending)
                 if complete:
                     count_event(state,"capture_tries")
-                    result=ranked(T9.get(pending,[]),state,2)
+                    result=ranked(lookup_ids(pending),state,2)
                     if result:
                         count_event(state,"capture_hits")
                 elif valid_digits(code):
                     count_event(state,"remap")
-                    mapped=ranked(T9.get(code,[]),state,2)
+                    mapped=ranked(lookup_ids(code),state,2)
                     if mapped:
                         count_event(state,"remap_hits")
                         if reading and result:
@@ -377,7 +441,12 @@ def on_suggestion(word,state):
     count_event(state,"choices")
     if not state.get("learn",False):
         return state
-    idx=WORD_IDS.get(word,-1)
+    ensure_lexicon_revision(state)
+    idx=-1
+    for i in range(len(WORDS)):
+        if WORDS[i]==word:
+            idx=i
+            break
     if idx<0:
         return state
     old=state.get("learned",{})
