@@ -1,7 +1,7 @@
 import json, time, unittest, re, os
 from pathlib import Path
 ROOT=Path(__file__).parent
-plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.8.0.clinkplugin"))).read_text(encoding="utf-8"))
+plugin=json.loads(Path(os.environ.get("CLINK_PLUGIN_FILE",str(ROOT/"chinese-candidate-enhance-v0.10.0.clinkplugin"))).read_text(encoding="utf-8"))
 class Test(unittest.TestCase):
     def setUp(self):
         self.host={"lang":"zh-Hans","layout":"zh-pinyin-12-key","context":{"plane":"letters","before":"","selected":""},"reads":0}
@@ -73,6 +73,35 @@ class Test(unittest.TestCase):
                 if w not in old[c]:old[c].append(w)
         for c,words in old.items():
             self.assertTrue(set(words[:2])<=set(self.ns["ranked"](self.ns["lookup_ids"](c),self.state,2)),c)
+    def test_v08_exact_top2_preserved(self):
+        tr=str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999")
+        old={};original=set();n=0
+        for line in (ROOT/"lexicon.tsv").read_text(encoding="utf8").splitlines():
+            if not line.strip(): continue
+            p,ws=line.split("\t");p=p.replace(" ","")
+            for w in ws.split("|"):
+                old[(w,p)]=max(5000,14000-n*12);n+=1;original.add(w)
+        for line in (ROOT/"aosp_subset.tsv").read_text(encoding="utf8").splitlines():
+            if not line or line.startswith("#"):continue
+            w,p,f=line.split("\t");old[(w,p)]=float(f)
+        weights={}
+        for (w,p),f in old.items():weights[w]=max(weights.get(w,0),f)
+        codes={}
+        for w,p in old:codes.setdefault(p.translate(tr),set()).add(w)
+        for c,words in codes.items():
+            before=sorted(words,key=lambda w:(w not in original,-weights[w],w))[:2]
+            after=self.ns["ranked"](self.ns["lookup_ids"](c),self.state,2)
+            self.assertEqual(after[:len(before)],before,c)
+    def test_modern_source_and_reachable(self):
+        tr=str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999")
+        self.assertIn("https://creativecommons.org/licenses/by/4.0/",plugin["source"])
+        self.assertIn("eec6c4d597d86b2eddf7df744e94e83a42921a6d",plugin["source"])
+        n=0
+        for line in (ROOT/"wanxiang_subset.tsv").read_text(encoding="utf8").splitlines():
+            if not line or line.startswith("#"):continue
+            w,p,f=line.split("\t");n+=1
+            self.assertIn(w,self.ns["ranked"](self.ns["lookup_ids"](p.translate(tr)),self.state,2))
+        self.assertGreater(n,0)
     def test_default_off(self):
         self.assertFalse(plugin["enabled"])
         self.assertEqual(self.query("weixinshurufa"),[])
@@ -163,6 +192,9 @@ class Test(unittest.TestCase):
         for line in (ROOT/"aosp_subset.tsv").read_text(encoding="utf8").splitlines():
             if not line or line.startswith("#"): continue
             w,p,f=line.split("\t");expected.setdefault(p,set()).add(w)
+        for line in (ROOT/"wanxiang_subset.tsv").read_text(encoding="utf8").splitlines():
+            if not line or line.startswith("#"):continue
+            w,p,f=line.split("\t");expected.setdefault(p,set()).add(w)
         for p,words in expected.items():
             code=p.translate(tr)
             exact={self.ns["WORDS"][i] for i in self.ns["lookup_ids"](code,p)}
@@ -188,7 +220,7 @@ class Test(unittest.TestCase):
         # Static rank is encoded as ID; exact pinyin restricts same-T9 collisions.
         ids=self.ns["lookup_ids"]("866474","tongshi")
         if ids:
-            self.assertEqual(self.ns["ranked"](ids,state,2),[self.ns["WORDS"][i] for i in sorted(ids)[:2]])
+            self.assertEqual(self.ns["ranked"](ids,state,2),[self.ns["WORDS"][i] for i in ids[:2]])
 
     def test_native_latin_remap(self):
         self.change("enabled",True); self.change("t9",True); self.change("diagnostics",True)
@@ -308,7 +340,7 @@ class Test(unittest.TestCase):
 
     def test_frequency_collision_and_optional_context(self):
         ids=self.ns["lookup_ids"]("542694")
-        self.assertEqual([self.ns["WORDS"][i] for i in sorted(ids)],["联系","建议","交易"])
+        self.assertEqual([self.ns["WORDS"][i] for i in ids],["联系","建议","交易"])
         self.host["context"]["before"]="给个"
         self.assertEqual(self.ns["ranked"](ids,self.state,2),["联系","建议"])
         self.assertEqual(self.host["reads"],0)

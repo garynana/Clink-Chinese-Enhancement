@@ -62,7 +62,7 @@ def settings(state):
     count=state.get("counts",{})
     ident=current_layout()
     return vstack([
-        text("中文候选增强 · 原生九键适配 V0.8",weight="semibold"),
+        text("中文候选增强 · 原生九键适配 V0.10",weight="semibold"),
         text("仅补充候选，不修改原生输入或自动纠错。",size=13),
         toggle("启用候选增强",state.get("enabled",False),action="enabled"),
         toggle("原生九键适配（同码反查/分组事件）",state.get("t9",False),action="t9"),
@@ -326,13 +326,14 @@ def lookup_ids(code,reading=""):
     if reading and not fp:
         return []
     out=[]
-    for part in packed.split("|"):
-        if reading and part[:width]!=fp:
+    stride=width+2
+    for pos in range(0,len(packed),stride):
+        if reading and packed[pos:pos+width]!=fp:
             continue
-        for pos in range(width,len(part),2):
-            idx=ID_VALUE[part[pos]]*64+ID_VALUE[part[pos+1]]
-            if idx not in out:
-                out.append(idx)
+        j=pos+width
+        idx=ID_VALUE[packed[j]]*64+ID_VALUE[packed[j+1]]
+        if idx not in out:
+            out.append(idx)
     return out
 
 def ensure_lexicon_revision(state):
@@ -350,7 +351,8 @@ def ranked(indices,state,cap):
     # Only when explicitly enabled, and only for collisions already matching
     # the complete code: rank a known continuation before other candidates.
     preferred=context_next(state) if state.get("context_hint",False) and len(indices)>1 else []
-    seq=sorted(indices,key=lambda i:((-1 if WORDS[i] in preferred else 0),-learned.get(str(i),0),(-1 if LEGACY[i]=="Y" else 0),i))
+    position={i:n for n,i in enumerate(indices)}
+    seq=sorted(indices,key=lambda i:((-1 if WORDS[i] in preferred else 0),-learned.get(str(i),0),position[i]))
     return [WORDS[i] for i in seq[:cap]]
 
 def context_next(state):
