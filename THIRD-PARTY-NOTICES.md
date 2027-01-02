@@ -1,10 +1,8 @@
-> V0.6 compatibility release restores the original V0.3 lexicon. The AOSP-derived subset described here remains in the repository for reproducibility of historical V0.5 only; the current native plugin does not include it.
-
 # References and third-party notices
 
 ## AOSP PinyinIME (new native candidate plugin data)
 
-Starting with native candidate plugin v0.5.0, `aosp_subset.tsv` and the packed
+The v0.5.0 historical release and current v0.8.0 native candidate plugin use: `aosp_subset.tsv` and the packed
 word/reading/frequency index derived from it are adapted from the Android Open
 Source Project PinyinIME raw dictionary.
 
