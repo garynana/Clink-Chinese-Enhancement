@@ -34,7 +34,7 @@ profile. The final table has 1,647 words, 1,649 word/readings and 1,537 distinct
 AOSP values are historical corpus frequency weights, not current measured WeType
 or user typing statistics. Curated readings with no exact AOSP match receive
 an explicit heuristic score `max(5000,14000-index*12)`, not an observed frequency.
-Static index positions follow descending maximum score per word; when no optional context or learned preference applies, original curated words remain prioritized over additions within matching code buckets. Learned
+For v0.8 static rank follows descending maximum score per word and original curated words take precedence within matching code buckets. V0.10 retains that entire v0.8 subset and exact candidate order, with rank encoded in each code bucket rather than IDs; see [Wanxiang additions](WANXIANG-SOURCE.md). Learned
 selection counts and optional fixed context hints can only reorder candidates
 already matching that exact phonetic code. The old learned-ID table is discarded
 when lexicon revision changes, to avoid mapping an old numeric ID to a new word.
