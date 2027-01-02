@@ -1,5 +1,3 @@
-> V0.6 compatibility release restores the original V0.3 lexicon. The AOSP-derived subset described here remains in the repository for reproducibility of historical V0.5 only; the current native plugin does not include it.
-
 # AOSP PinyinIME data provenance (native candidate plugin only)
 
 The `aosp_subset.tsv` file is a modified subset of the Android Open Source
@@ -28,15 +26,15 @@ per-character Pinyin readings. We keep marker 0, 2–4 CJK characters, finite
 positive frequencies, and one valid ASCII reading per Chinese character;
 remove a small generic forum-boilerplate denylist; join syllables without spaces;
 deduplicate identical word+reading using the highest upstream frequency.
-All 649 original curated entries are retained. In v0.5, 387 matching AOSP
-word/readings provide frequency weights and 670 additional high-frequency
-entries supply new coverage. Added data consists of generic words, not a user
-profile. The final table has 1,319 words and 1,250 distinct T9 codes.
+All 649 original curated entries are retained. In v0.8, 387 matching AOSP
+word/readings provide frequency weights and 1,000 additional high-frequency
+readings supply new coverage (998 additional distinct words). Added data consists of generic words, not a user
+profile. The final table has 1,647 words, 1,649 word/readings and 1,537 distinct T9 codes.
 
 AOSP values are historical corpus frequency weights, not current measured WeType
 or user typing statistics. Curated readings with no exact AOSP match receive
 an explicit heuristic score `max(5000,14000-index*12)`, not an observed frequency.
-Static index positions follow descending maximum score per word; learned
+Static index positions follow descending maximum score per word; when no optional context or learned preference applies, original curated words remain prioritized over additions within matching code buckets. Learned
 selection counts and optional fixed context hints can only reorder candidates
 already matching that exact phonetic code. The old learned-ID table is discarded
 when lexicon revision changes, to avoid mapping an old numeric ID to a new word.
@@ -61,11 +59,11 @@ python build.py --select-from-raw
 python test_plugin.py
 ```
 
-The build verifies the upstream hash, caps new readings at 670, enforces the
+The build verifies the upstream hash, caps new readings at 1,000, enforces the
 plugin/package byte limits, and deterministically creates the compact index.
 No Android engine code is used or reproduced; only a small dictionary subset
 and the existing independent plugin's own logic. This is not the Google Pinyin
 engine or a native Chinese language model.
 
-Derived subset SHA-256: f37fc8b69c600b197445d8c54b89a7cec8a9492f1582a4316d71a93978ae5cbb
+Derived subset SHA-256: f390009b556b3fa1f87c41589895127d696b59a9367ae217e8d5741cda0ed76d
 
